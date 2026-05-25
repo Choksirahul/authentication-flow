@@ -1,0 +1,20 @@
+[
+  {
+    "id": "item-1",
+    "title": "First protected item",
+    "description": "This data is loaded from a JSON table.",
+    "status": "active"
+  },
+  {
+    "id": "item-2",
+    "title": "Second protected item",
+    "description": "Only authenticated users can read this endpoint.",
+    "status": "pending"
+  },
+  {
+    "id": "item-3",
+    "title": "Third protected item",
+    "description": "Replace this file with real table data later.",
+    "status": "archived"
+  }
+]
