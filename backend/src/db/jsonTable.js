@@ -49,6 +49,10 @@ function createJsonTable(tableName) {
       writeTable(tableName, rows);
       return row;
     },
+
+    replaceAll(rows) {
+      writeTable(tableName, rows);
+    },
   };
 }
 

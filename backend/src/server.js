@@ -1,6 +1,5 @@
 const express = require("express");
 const cors = require("cors");
-const cookieParser = require("cookie-parser");
 const authRoutes = require("./routes/auth");
 const { dummyDataTable } = require("./db/tables");
 const { authenticateToken } = require("./middleware/authenticateToken");
@@ -14,7 +13,6 @@ const allowedOrigins = (process.env.CLIENT_ORIGINS || "http://localhost:5173,htt
 
 app.use(
   cors({
-    credentials: true,
     origin(origin, callback) {
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
@@ -25,7 +23,6 @@ app.use(
     },
   }),
 );
-app.use(cookieParser());
 app.use(express.json());
 
 app.get("/", (_req, res) => {

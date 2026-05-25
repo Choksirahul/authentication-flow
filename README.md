@@ -2,11 +2,11 @@
 
 This repository contains a local authentication proof of concept with three parts:
 
-- `backend`: Node.js + Express API that handles authentication, JWT cookies, protected routes, and JSON-file data.
-- `app-1`: React app with login/signup screens and a protected home page.
-- `app-2`: React app that validates the same backend session after navigating from `app-1`.
+- `backend`: Node.js + Express API for JWT authentication, protected routes, transfer codes, and JSON-file data.
+- `app-1`: React app with login/signup screens, protected home page, and navigation to App 2.
+- `app-2`: React app that receives a short-lived transfer code, exchanges it for its own JWT session, and reads protected data.
 
-The current workflow uses an HTTP-only cookie set by the backend. The frontend apps do not pass the JWT to each other through the URL and do not read the JWT in JavaScript.
+The current workflow uses traditional JWT authentication with `Authorization: Bearer <token>`. App 1 does not pass the full JWT to App 2 through the URL. Instead, App 1 asks the backend for a short-lived one-time transfer code and redirects App 2 with that code.
 
 ## Project Structure
 
@@ -25,6 +25,7 @@ authentication/
   backend/
     data/
       dummyData.json
+      transferCodes.json
       users.json
     src/
       db/
@@ -35,7 +36,7 @@ authentication/
 
 ## Local URLs
 
-The default local ports are:
+Default local ports:
 
 ```txt
 Backend: http://localhost:3000
@@ -53,6 +54,7 @@ Backend example:
 PORT=3000
 JWT_SECRET=replace-this-with-a-long-random-secret
 JWT_EXPIRES_IN=1h
+TRANSFER_CODE_TTL_MS=120000
 CLIENT_ORIGINS=http://localhost:5173,http://localhost:5174
 ```
 
@@ -112,146 +114,177 @@ npm run dev
 
 ## Authentication Flow
 
-### 1. Login or Signup in App 1
-
-The user signs up or logs in from `app-1`.
+### 1. User Logs In or Signs Up in App 1
 
 App 1 calls the backend:
-
-```http
-POST /auth/register
-```
-
-or:
 
 ```http
 POST /auth/login
 ```
 
-The frontend request uses:
+or:
 
-```ts
-credentials: 'include'
+```http
+POST /auth/register
 ```
 
-This allows the browser to accept cookies from the backend response.
-
-### 2. Backend Creates a JWT
-
-After successful login/signup, the backend creates a JWT containing basic user identity:
-
-```js
-{
-  id: user.id,
-  email: user.email
-}
-```
-
-The token is signed using `JWT_SECRET`.
-
-### 3. Backend Sets an HTTP-Only Cookie
-
-The backend sends the JWT to the browser as a cookie named:
-
-```txt
-authToken
-```
-
-The cookie is configured as HTTP-only:
-
-```js
-httpOnly: true
-```
-
-That means frontend JavaScript cannot read it with `document.cookie`.
-
-Important: the cookie is stored by the browser, not by App 1 or App 2. Chrome DevTools may show the cookie while inspecting either app because all local services use the shared `localhost` host.
-
-### 4. App 1 Stores Only User Session Metadata
-
-App 1 stores a lightweight local session object in localStorage:
+The backend validates the request and returns:
 
 ```json
 {
+  "message": "Login successful",
+  "token": "jwt-token",
   "user": {
-    "id": "...",
-    "email": "...",
-    "name": "..."
+    "id": "user-id",
+    "email": "rahul@example.com",
+    "name": "Rahul"
   }
 }
 ```
 
-The JWT itself is not stored in localStorage.
+### 2. App 1 Stores One Local Session Object
 
-### 5. App 1 Loads Protected Data
+App 1 stores the auth data in one localStorage key:
 
-After login, App 1 calls:
+```txt
+authSession
+```
+
+Shape:
+
+```json
+{
+  "token": "jwt-token",
+  "user": {
+    "id": "user-id",
+    "email": "rahul@example.com",
+    "name": "Rahul"
+  }
+}
+```
+
+This is scoped to App 1's origin. Since App 1 and App 2 run on different ports, App 2 cannot read App 1's localStorage.
+
+### 3. App 1 Calls Protected APIs With Bearer Token
+
+Protected requests include:
+
+```http
+Authorization: Bearer <token>
+```
+
+Example:
 
 ```http
 GET /api/dummy-data
+Authorization: Bearer <token>
 ```
 
-The browser automatically includes the backend cookie because the request uses:
+The backend middleware verifies the JWT before returning protected JSON data.
 
-```ts
-credentials: 'include'
-```
+## App 1 to App 2 Navigation Flow
 
-The backend validates the JWT from the cookie and returns data from:
+App 1 and App 2 are separate frontend apps. App 1 cannot directly share localStorage with App 2.
 
-```txt
-backend/data/dummyData.json
-```
+To avoid putting the full JWT in the URL, the app uses a short-lived transfer code.
 
-### 6. Navigate From App 1 to App 2
+### 1. User Clicks "Go to App 2"
 
-The App 1 home page contains a link to App 2:
-
-```txt
-http://localhost:5174
-```
-
-No token is added to the URL.
-
-No token is manually transferred from App 1 to App 2.
-
-### 7. App 2 Validates the Same Backend Session
-
-When App 2 loads, it calls:
+App 1 calls:
 
 ```http
-GET /auth/me
+POST /auth/transfer-code
+Authorization: Bearer <app-1-token>
 ```
 
-with:
+The backend verifies the JWT, creates a random one-time code, stores it in:
+
+```txt
+backend/data/transferCodes.json
+```
+
+and returns:
+
+```json
+{
+  "code": "short-lived-random-code",
+  "expiresAt": "2026-05-25T13:00:00.000Z"
+}
+```
+
+### 2. App 1 Redirects to App 2
+
+App 1 redirects the browser to:
+
+```txt
+http://localhost:5174/auth/callback?code=<short-lived-random-code>
+```
+
+Only the transfer code is sent through the URL. The JWT is not sent through the URL.
+
+### 3. App 2 Exchanges the Code
+
+When App 2 loads `/auth/callback`, it reads the `code` query parameter and calls:
+
+```http
+POST /auth/exchange-code
+Content-Type: application/json
+
+{
+  "code": "short-lived-random-code"
+}
+```
+
+The backend verifies:
+
+- the code exists
+- the code has not expired
+- the code has not already been used
+- the user still exists
+
+If valid, the backend deletes the code and returns a normal JWT auth response:
+
+```json
+{
+  "message": "Transfer code exchanged successfully",
+  "token": "new-jwt-token",
+  "user": {
+    "id": "user-id",
+    "email": "rahul@example.com",
+    "name": "Rahul"
+  }
+}
+```
+
+### 4. App 2 Stores Its Own Session
+
+App 2 stores its own `authSession` object in its own localStorage:
+
+```json
+{
+  "token": "new-jwt-token",
+  "user": {
+    "id": "user-id",
+    "email": "rahul@example.com",
+    "name": "Rahul"
+  }
+}
+```
+
+Then App 2 removes the code from the address bar with:
 
 ```ts
-credentials: 'include'
+window.history.replaceState({}, '', '/')
 ```
 
-The browser sends the backend cookie with that request. The backend verifies the JWT and returns the current user.
+### 5. App 2 Calls Protected APIs
 
-If `/auth/me` succeeds, App 2 treats the user as authenticated and loads:
+App 2 now uses its own JWT:
 
 ```http
 GET /api/dummy-data
+Authorization: Bearer <app-2-token>
 ```
-
-## Cookie Behavior in Local Development
-
-The local setup uses:
-
-```txt
-localhost:5173
-localhost:5174
-localhost:3000
-```
-
-These are different origins because the ports are different, but they share the same host: `localhost`.
-
-The backend sets the auth cookie for `localhost`. Because both frontend apps also run on `localhost`, browser DevTools may show the cookie while inspecting App 1 or App 2.
-
-That does not mean the apps can read the token. The cookie is HTTP-only, so frontend JavaScript cannot access it.
 
 ## Backend Endpoints
 
@@ -275,7 +308,7 @@ Returns API health status.
 POST /auth/register
 ```
 
-Creates a user in `data/users.json`, sets the auth cookie, and returns the safe user object.
+Creates a user in `data/users.json` and returns a JWT.
 
 Body:
 
@@ -291,7 +324,7 @@ Body:
 POST /auth/login
 ```
 
-Validates email/password, sets the auth cookie, and returns the safe user object.
+Validates email/password and returns a JWT.
 
 Body:
 
@@ -304,32 +337,57 @@ Body:
 
 ```http
 GET /auth/me
+Authorization: Bearer <token>
 ```
 
-Reads the JWT from the HTTP-only cookie and returns the current user.
+Returns the current user for a valid JWT.
+
+```http
+POST /auth/transfer-code
+Authorization: Bearer <token>
+```
+
+Creates a short-lived one-time transfer code for App 1 to App 2 navigation.
+
+```http
+POST /auth/exchange-code
+```
+
+Exchanges a valid transfer code for a JWT auth response.
+
+Body:
+
+```json
+{
+  "code": "short-lived-random-code"
+}
+```
 
 ```http
 POST /auth/logout
 ```
 
-Clears the auth cookie.
+Returns a logout success response. Since JWT is stored in frontend localStorage for this POC, frontend apps clear their own `authSession`.
 
 ### Protected
 
 ```http
 GET /api/protected
+Authorization: Bearer <token>
 ```
 
 Requires authentication and returns the verified JWT payload.
 
 ```http
 GET /api/dummy-data
+Authorization: Bearer <token>
 ```
 
 Requires authentication and returns records from `data/dummyData.json`.
 
 ```http
 GET /api/protected/dummy-data
+Authorization: Bearer <token>
 ```
 
 Compatibility route for protected dummy data.
@@ -341,6 +399,7 @@ The backend uses one JSON file per table:
 ```txt
 backend/data/users.json
 backend/data/dummyData.json
+backend/data/transferCodes.json
 ```
 
 The helper in `backend/src/db/jsonTable.js` provides basic table-style operations:
@@ -348,45 +407,26 @@ The helper in `backend/src/db/jsonTable.js` provides basic table-style operation
 - `findAll()`
 - `findOne(predicate)`
 - `insert(row)`
+- `replaceAll(rows)`
 
 This is intentionally simple for the POC.
 
-## App 1 Responsibilities
+## Why Transfer Code Instead of URL Token?
 
-App 1 contains:
-
-- Login page
-- Signup page
-- Protected home page
-- React Router navigation
-- Auth context
-- API helpers
-- Protected dummy data display
-- Link to App 2
-
-Routes:
+Avoid this:
 
 ```txt
-/login
-/signup
-/
+http://localhost:5174?token=<full-jwt>
 ```
 
-The home route is protected. If the backend session is not valid, the user is redirected to `/login`.
+Problems with putting JWTs in URLs:
 
-## App 2 Responsibilities
+- URLs can appear in browser history.
+- URLs can be copied or screenshotted.
+- URLs may be logged by tools or proxies.
+- Very long JWTs can hit URL-length limits.
 
-App 2 is a separate frontend app. It does not receive a token from App 1.
-
-On load, it calls the backend:
-
-```http
-GET /auth/me
-```
-
-If the cookie is valid, it displays the authenticated user and protected dummy data.
-
-If the cookie is missing or invalid, it shows a session-required screen with a link back to App 1.
+The transfer-code flow sends only a short-lived one-time code through the URL. The actual JWT is returned directly from the backend to App 2 after the code is exchanged.
 
 ## Production Notes
 
@@ -397,35 +437,13 @@ Before production use, replace or improve:
 - JSON files with a real database.
 - Development JWT fallback secret with required environment configuration.
 - Basic validation with schema validation such as Zod, Joi, or express-validator.
-- No rate limiting on login/signup.
-- No CSRF protection for cookie-based auth.
+- No rate limiting on login/signup/transfer-code endpoints.
 - No refresh-token/session-revocation strategy.
 - Minimal password policy.
 - Minimal error handling and logging.
+- localStorage token storage, depending on your threat model.
 
-For production cookies, use HTTPS and configure cookie settings carefully:
-
-```js
-httpOnly: true
-secure: true
-sameSite: "none"
-```
-
-If App 1 and App 2 are subdomains of the same parent domain, a shared cookie domain may be possible:
-
-```txt
-app1.example.com
-app2.example.com
-api.example.com
-```
-
-Example cookie domain:
-
-```txt
-Domain=.example.com
-```
-
-If App 1 and App 2 are on completely different domains, this cookie approach may be blocked by browser third-party cookie rules. In that case, use an OAuth-style authorization code or short-lived transfer-code flow.
+For a production SSO-style setup across apps, consider OAuth 2.0 / OpenID Connect authorization-code flow with PKCE.
 
 ## Verification Commands
 

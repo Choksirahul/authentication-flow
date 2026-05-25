@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createTransferCode } from '../api/auth'
 import { getDummyData } from '../api/dummyData'
 import { app2Url } from '../config'
 import { DataCard } from '../components/DataCard'
@@ -6,9 +7,10 @@ import { useAuth } from '../context/AuthContext'
 import type { DummyItem } from '../types'
 
 export function HomePage() {
-  const { logout, user } = useAuth()
+  const { logout, token, user } = useAuth()
   const [dummyData, setDummyData] = useState<DummyItem[]>([])
   const [isLoadingData, setIsLoadingData] = useState(false)
+  const [isNavigating, setIsNavigating] = useState(false)
   const [message, setMessage] = useState('')
 
   useEffect(() => {
@@ -17,7 +19,7 @@ export function HomePage() {
       setMessage('')
 
       try {
-        const response = await getDummyData()
+        const response = await getDummyData(token)
         setDummyData(response.data)
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Unable to load protected data')
@@ -27,7 +29,20 @@ export function HomePage() {
     }
 
     loadDummyData()
-  }, [])
+  }, [token])
+
+  async function handleGoToApp2() {
+    setIsNavigating(true)
+    setMessage('')
+
+    try {
+      const response = await createTransferCode(token)
+      window.location.href = `${app2Url}/auth/callback?code=${encodeURIComponent(response.code)}`
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to create transfer code')
+      setIsNavigating(false)
+    }
+  }
 
   return (
     <main className="app-shell">
@@ -37,9 +52,9 @@ export function HomePage() {
           <h1>Welcome, {user?.name || user?.email}</h1>
         </div>
         <div className="actions">
-          <a className="button secondary" href={app2Url}>
-            Go to App 2
-          </a>
+          <button className="button secondary" disabled={isNavigating} type="button" onClick={handleGoToApp2}>
+            {isNavigating ? 'Opening App 2...' : 'Go to App 2'}
+          </button>
           <button className="button ghost" type="button" onClick={logout}>
             Logout
           </button>

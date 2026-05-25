@@ -5,6 +5,8 @@ type DummyDataResponse = {
   data: DummyItem[]
 }
 
-export function getDummyData() {
-  return apiRequest<DummyDataResponse>('/api/dummy-data')
+export function getDummyData(token: string) {
+  return apiRequest<DummyDataResponse>('/api/dummy-data', {
+    token,
+  })
 }

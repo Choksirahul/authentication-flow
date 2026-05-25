@@ -21,12 +21,21 @@ export function signup(payload: AuthPayload) {
   })
 }
 
-export function getCurrentUser() {
-  return apiRequest<MeResponse>('/auth/me')
+export function getCurrentUser(token: string) {
+  return apiRequest<MeResponse>('/auth/me', {
+    token,
+  })
 }
 
 export function logout() {
   return apiRequest<{ message: string }>('/auth/logout', {
     method: 'POST',
+  })
+}
+
+export function createTransferCode(token: string) {
+  return apiRequest<{ code: string; expiresAt: string }>('/auth/transfer-code', {
+    method: 'POST',
+    token,
   })
 }

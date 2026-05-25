@@ -4,6 +4,7 @@ import { getCurrentUser, logout as logoutRequest } from '../api/auth'
 import type { AuthResponse, AuthUser } from '../types'
 
 type AuthSession = {
+  token: string
   user: AuthUser
 }
 
@@ -12,6 +13,7 @@ type AuthContextValue = {
   isLoading: boolean
   loginWithResponse: (response: AuthResponse) => void
   logout: () => Promise<void>
+  token: string
   user: AuthUser | null
 }
 
@@ -26,18 +28,38 @@ function clearLegacyAuthKeys() {
 function readStoredSession() {
   const storedSession = localStorage.getItem(authSessionKey)
 
-  if (!storedSession) {
-    clearLegacyAuthKeys()
-    return null
+  if (storedSession) {
+    try {
+      const session = JSON.parse(storedSession) as AuthSession
+
+      if (session.token && session.user) {
+        clearLegacyAuthKeys()
+        return session
+      }
+    } catch (_error) {
+      localStorage.removeItem(authSessionKey)
+    }
   }
 
-  try {
-    const session = JSON.parse(storedSession) as AuthSession
-    return session.user ? session : null
-  } catch (_error) {
-    localStorage.removeItem(authSessionKey)
-    return null
+  const legacyToken = localStorage.getItem('authToken')
+  const legacyUser = localStorage.getItem('authUser')
+
+  if (legacyToken && legacyUser) {
+    try {
+      const session = {
+        token: legacyToken,
+        user: JSON.parse(legacyUser) as AuthUser,
+      }
+
+      localStorage.setItem(authSessionKey, JSON.stringify(session))
+      clearLegacyAuthKeys()
+      return session
+    } catch (_error) {
+      clearLegacyAuthKeys()
+    }
   }
+
+  return null
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -46,11 +68,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     async function hydrateSession() {
+      if (!session?.token) {
+        setIsLoading(false)
+        return
+      }
+
       try {
-        const response = await getCurrentUser()
-        const nextSession = { user: response.user }
+        const response = await getCurrentUser(session.token)
+        const nextSession = {
+          token: session.token,
+          user: response.user,
+        }
         localStorage.setItem(authSessionKey, JSON.stringify(nextSession))
-        clearLegacyAuthKeys()
         setSession(nextSession)
       } catch (_error) {
         localStorage.removeItem(authSessionKey)
@@ -66,10 +95,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(() => {
     return {
-      isAuthenticated: Boolean(session?.user),
+      isAuthenticated: Boolean(session?.token && session.user),
       isLoading,
       loginWithResponse(response) {
         const nextSession = {
+          token: response.token,
           user: response.user,
         }
 
@@ -86,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSession(null)
         }
       },
+      token: session?.token || '',
       user: session?.user || null,
     }
   }, [isLoading, session])
