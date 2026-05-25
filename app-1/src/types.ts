@@ -6,7 +6,10 @@ export type AuthUser = {
 
 export type AuthResponse = {
   message: string
-  token: string
+  user: AuthUser
+}
+
+export type MeResponse = {
   user: AuthUser
 }
 

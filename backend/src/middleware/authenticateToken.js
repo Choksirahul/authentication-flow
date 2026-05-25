@@ -4,9 +4,10 @@ const jwtSecret = process.env.JWT_SECRET || "dev-jwt-secret-change-me";
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers.authorization;
-  const [scheme, token] = authHeader ? authHeader.split(" ") : [];
+  const [scheme, bearerToken] = authHeader ? authHeader.split(" ") : [];
+  const token = scheme === "Bearer" ? bearerToken : req.cookies.authToken;
 
-  if (scheme !== "Bearer" || !token) {
+  if (!token) {
     return res.status(401).json({
       message: "Authentication token is required",
     });

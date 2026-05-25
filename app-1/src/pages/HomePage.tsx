@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import type { DummyItem } from '../types'
 
 export function HomePage() {
-  const { logout, token, user } = useAuth()
+  const { logout, user } = useAuth()
   const [dummyData, setDummyData] = useState<DummyItem[]>([])
   const [isLoadingData, setIsLoadingData] = useState(false)
   const [message, setMessage] = useState('')
@@ -17,7 +17,7 @@ export function HomePage() {
       setMessage('')
 
       try {
-        const response = await getDummyData(token)
+        const response = await getDummyData()
         setDummyData(response.data)
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Unable to load protected data')
@@ -27,7 +27,7 @@ export function HomePage() {
     }
 
     loadDummyData()
-  }, [token])
+  }, [])
 
   return (
     <main className="app-shell">

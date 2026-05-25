@@ -1,12 +1,10 @@
-import { apiRequest } from "./client";
-import type { DummyItem } from "../types";
+import { apiRequest } from './client'
+import type { DummyItem } from '../types'
 
 type DummyDataResponse = {
-  data: DummyItem[];
-};
+  data: DummyItem[]
+}
 
-export function getDummyData(token: string) {
-  return apiRequest<DummyDataResponse>("/api/dummy-data", {
-    token,
-  });
+export function getDummyData() {
+  return apiRequest<DummyDataResponse>('/api/dummy-data')
 }
