@@ -3,7 +3,11 @@ import type { ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
 
 export function PublicRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isLoading } = useAuth()
+
+  if (isLoading) {
+    return <main className="route-status">Checking session...</main>
+  }
 
   if (isAuthenticated) {
     return <Navigate replace to="/" />

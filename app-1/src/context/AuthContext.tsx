@@ -1,5 +1,6 @@
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { getCurrentUser, logout as logoutRequest } from '../api/auth'
 import type { AuthResponse, AuthUser } from '../types'
 
 type AuthSession = {
@@ -9,8 +10,9 @@ type AuthSession = {
 
 type AuthContextValue = {
   isAuthenticated: boolean
+  isLoading: boolean
   loginWithResponse: (response: AuthResponse) => void
-  logout: () => void
+  logout: () => Promise<void>
   token: string
   user: AuthUser | null
 }
@@ -62,10 +64,39 @@ function readStoredSession() {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession())
+  const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    async function hydrateSession() {
+      if (!session?.token) {
+        setIsLoading(false)
+        return
+      }
+
+      try {
+        const response = await getCurrentUser(session.token)
+        const nextSession = {
+          token: session.token,
+          user: response.user,
+        }
+        localStorage.setItem(authSessionKey, JSON.stringify(nextSession))
+        setSession(nextSession)
+      } catch (_error) {
+        localStorage.removeItem(authSessionKey)
+        clearLegacyAuthKeys()
+        setSession(null)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    hydrateSession()
+  }, [])
 
   const value = useMemo<AuthContextValue>(() => {
     return {
       isAuthenticated: Boolean(session?.token && session.user),
+      isLoading,
       loginWithResponse(response) {
         const nextSession = {
           token: response.token,
@@ -76,15 +107,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearLegacyAuthKeys()
         setSession(nextSession)
       },
-      logout() {
-        localStorage.removeItem(authSessionKey)
-        clearLegacyAuthKeys()
-        setSession(null)
+      async logout() {
+        try {
+          await logoutRequest()
+        } finally {
+          localStorage.removeItem(authSessionKey)
+          clearLegacyAuthKeys()
+          setSession(null)
+        }
       },
       token: session?.token || '',
       user: session?.user || null,
     }
-  }, [session])
+  }, [isLoading, session])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

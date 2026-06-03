@@ -7,8 +7,22 @@ require("dotenv").config();
 
 const app = express();
 const port = process.env.PORT || 3000;
+const allowedOrigins = (process.env.CLIENT_ORIGINS || "http://localhost:5173,http://localhost:5174")
+  .split(",")
+  .map((origin) => origin.trim());
 
-app.use(cors());
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error("Origin is not allowed by CORS"));
+    },
+  }),
+);
 app.use(express.json());
 
 app.get("/", (_req, res) => {
@@ -33,6 +47,12 @@ app.get("/api/protected", authenticateToken, (req, res) => {
 });
 
 app.get("/api/dummy-data", authenticateToken, (_req, res) => {
+  res.json({
+    data: dummyDataTable.findAll(),
+  });
+});
+
+app.get("/api/protected/dummy-data", authenticateToken, (_req, res) => {
   res.json({
     data: dummyDataTable.findAll(),
   });

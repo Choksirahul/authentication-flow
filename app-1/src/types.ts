@@ -10,6 +10,10 @@ export type AuthResponse = {
   user: AuthUser
 }
 
+export type MeResponse = {
+  user: AuthUser
+}
+
 export type DummyItem = {
   id: string
   title: string

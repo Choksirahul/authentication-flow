@@ -4,6 +4,15 @@
   padding: 40px 20px;
 }
 
+.route-status {
+  align-items: center;
+  color: #475569;
+  display: flex;
+  font-weight: 700;
+  justify-content: center;
+  min-height: 100vh;
+}
+
 .auth-page {
   align-items: center;
   display: flex;
